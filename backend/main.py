@@ -1,10 +1,14 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from models import AnalyzeRequest, AnalyzeResponse
 from services.nlp_engine import extract_symptoms
 from services.translator import translate_text
 import json
+import asyncio
+import traceback
 
 # Import the new hybrid model
 from services.hybrid_triage_model import hybrid_clinical_triage_engine
@@ -17,7 +21,7 @@ app = FastAPI(title="AI Healthcare Triage API", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -106,3 +110,18 @@ async def analyze_symptoms(req: AnalyzeRequest):
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+# ── Serve built React frontend ──────────────────────────────────────────────
+import os as _os
+
+_FRONTEND_DIST = _os.path.join(_os.path.dirname(__file__), "../frontend/dist")
+
+if _os.path.isdir(_FRONTEND_DIST):
+    # Mount static assets (JS, CSS, images, etc.)
+    app.mount("/assets", StaticFiles(directory=_os.path.join(_FRONTEND_DIST, "assets")), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def serve_spa(full_path: str):
+        """Catch-all: return index.html for any unmatched route so React Router works."""
+        index = _os.path.join(_FRONTEND_DIST, "index.html")
+        return FileResponse(index)

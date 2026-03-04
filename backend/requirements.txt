@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+python-multipart
+pydantic
+pymongo
+passlib[bcrypt]
+python-jose[cryptography]
+google-genai
+googletrans==4.0.0rc1
+scikit-learn
+pandas
+numpy
+python-dotenv
