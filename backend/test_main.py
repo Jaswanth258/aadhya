@@ -1,33 +1,28 @@
-from fastapi.testclient import TestClient
-from main import app
+import pytest
+from main import analyze_symptoms, health
+from models import AnalyzeRequest
 from services.nlp_engine import extract_symptoms
 from services.risk_scorer import compute_risk
 
-client = TestClient(app)
-
 def test_nlp_extraction():
     symptoms = extract_symptoms("I have a severe headache and I'm feeling dizzy")
-    assert "severe_headache" in symptoms
-    assert "dizziness" in symptoms
+    symptom_names = [s["name"] for s in symptoms]
+    assert "headache" in symptom_names
+    assert "dizziness" in symptom_names
 
 def test_risk_scorer():
-    # Fever (20) + Chest Pain (35) = 55 (HIGH risk)
-    result = compute_risk(["fever", "chest_pain"])
+    # high_fever (20) + chest_pain (35) = 55 (HIGH risk)
+    result = compute_risk(["high_fever", "chest_pain"])
     assert result["risk_score"] == 55
     assert result["risk_level"] == "HIGH"
 
 def test_analyze_endpoint():
-    response = client.post("/analyze", json={
-        "text": "I can't breathe and my chest hurts",
-        "language": "en"
-    })
-    
-    assert response.status_code == 200
-    data = response.json()
-    assert data["risk_level"] in ["HIGH", "CRITICAL"] # 40 + 35 = 75 (HIGH/CRITICAL borderline)
-    assert len(data["detected_symptoms"]) > 0
+    req = AnalyzeRequest(text="I can't breathe and my chest hurts", language="en")
+    data = analyze_symptoms(req)
+    assert data.risk_level in ["HIGH", "CRITICAL"]
+    assert len(data.detected_symptoms) > 0
+    assert data.risk_score >= 50
 
 def test_health():
-    response = client.get("/health")
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    res = health()
+    assert res == {"status": "ok"}

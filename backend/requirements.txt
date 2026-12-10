@@ -6,8 +6,9 @@ pymongo
 passlib[bcrypt]
 python-jose[cryptography]
 google-genai
-googletrans==4.0.0rc1
+deep-translator
 scikit-learn
+joblib
 pandas
 numpy
 python-dotenv

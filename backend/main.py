@@ -36,7 +36,7 @@ class ChatRequest(BaseModel):
     language: str = "en"
 
 @app.post("/chat")
-async def chat_interaction(req: ChatRequest):
+def chat_interaction(req: ChatRequest):
     # Convert incoming history list to dicts expected by the processor
     formatted_history = [{"role": msg.role, "content": msg.content} for msg in req.history]
     
@@ -55,7 +55,7 @@ async def chat_interaction(req: ChatRequest):
     return result
 
 @app.post("/analyze", response_model=AnalyzeResponse)
-async def analyze_symptoms(req: AnalyzeRequest):
+def analyze_symptoms(req: AnalyzeRequest):
     lang = req.language
     original_text = req.text
     

@@ -67,7 +67,7 @@ function App() {
                 existing_conditions: patientData.existing_conditions || []
             };
 
-            const response = await fetch('http://127.0.0.1:8000/analyze', {
+            const response = await fetch('/analyze', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -118,6 +118,7 @@ function App() {
                     <ChatTriage
                         key={lang}   /* remount component on lang change to reset questions */
                         onAssessmentReady={handleAssessmentReady}
+                        onReset={() => { setResult(null); setError(null); }}
                         language={lang}
                     />
                     {error && <div className="error-message fade-in">{error}</div>}

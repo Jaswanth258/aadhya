@@ -97,10 +97,32 @@ def train_disease_classifier():
 # Initialize system globally
 ML_MODEL, FEATURE_COLS, TARGET_CLASSES, SYMPTOM_BASE_SCORES, CRITICAL_SYMPTOMS = None, [], [], {}, {}
 
+BUNDLE_PATH = os.path.join(os.path.dirname(__file__), '../models/hybrid_rf_bundle.pkl')
+
 def ensure_model_initialized():
     global ML_MODEL, FEATURE_COLS, TARGET_CLASSES, SYMPTOM_BASE_SCORES, CRITICAL_SYMPTOMS
-    if ML_MODEL is None:
-        ML_MODEL, FEATURE_COLS, TARGET_CLASSES, SYMPTOM_BASE_SCORES, CRITICAL_SYMPTOMS = train_disease_classifier()
+    if ML_MODEL is not None:
+        return
+    
+    if os.path.exists(BUNDLE_PATH):
+        try:
+            import joblib
+            ML_MODEL, FEATURE_COLS, TARGET_CLASSES, SYMPTOM_BASE_SCORES, CRITICAL_SYMPTOMS = joblib.load(BUNDLE_PATH)
+            print("[SYSTEM] Loaded pre-trained ML model and clinical rules bundle from cache.", flush=True)
+            return
+        except Exception as e:
+            print(f"[WARN] Could not load cached model: {e}. Retraining...", flush=True)
+            
+    ML_MODEL, FEATURE_COLS, TARGET_CLASSES, SYMPTOM_BASE_SCORES, CRITICAL_SYMPTOMS = train_disease_classifier()
+    
+    if ML_MODEL is not None:
+        try:
+            import joblib
+            os.makedirs(os.path.dirname(BUNDLE_PATH), exist_ok=True)
+            joblib.dump((ML_MODEL, FEATURE_COLS, TARGET_CLASSES, SYMPTOM_BASE_SCORES, CRITICAL_SYMPTOMS), BUNDLE_PATH)
+            print("[SYSTEM] Successfully cached ML model bundle to disk.", flush=True)
+        except Exception as e:
+            print(f"[WARN] Could not cache model bundle: {e}", flush=True)
 
 # ==========================================
 # 2. CONFIGURATION & RULE-BASED SCORING ENGINE
@@ -161,16 +183,9 @@ def get_critical_symptom_bonus(symptom_name: str) -> Tuple[float, str]:
     return bonus, explanation
 
 def standardize_symptom_name(name: str) -> str:
-    """Takes user JSON strings and force maps them to the exact pre-processed dataset names."""
-    name = name.lower().strip().replace(" ", "_")
-    # Quick common synonyms mapped to exact dataset column strings
-    synonyms = {
-        "breathing_difficulty": "breathlessness",
-        "muscle_ache": "muscle_pain",
-        "tummy_ache": "stomach_pain",
-        "fever": "high_fever" # Assumes standard high fever if severe
-    }
-    return synonyms.get(name, name)
+    """Maps free-text or LLM symptom strings to the exact pre-processed 132 dataset names."""
+    from services.nlp_engine import normalize_symptom_name
+    return normalize_symptom_name(name)
 
 def analyze_symptom_rules(symptom_data: Dict[str, Any]) -> Tuple[float, List[str], str]:
     """Evaluates rule-based risk score for a single symptom using Dynamic rules."""
@@ -228,19 +243,23 @@ def extract_ml_features(resolved_symptoms: List[str]) -> pd.DataFrame:
     return pd.DataFrame([features])
 
 def predict_conditions_ml(resolved_symptoms: List[str]) -> List[str]:
-    """Uses the trained Random Forest model to predict likely conditions based on standardized features."""
+    """Uses the trained Random Forest model to predict likely conditions with calibrated confidence percentages."""
     if not ML_MODEL:
         return ["ML Model Unavailable"]
         
     features_df = extract_ml_features(resolved_symptoms)
     prediction_proba = ML_MODEL.predict_proba(features_df)[0]
     
-    predicted_labels = []
-    for idx, prob in enumerate(prediction_proba):
-        if prob > 0.10:  # 10% threshold probability flag
-            predicted_labels.append(TARGET_CLASSES[idx])
-            
-    return predicted_labels
+    ranked_predictions = sorted(
+        [(TARGET_CLASSES[idx], prob) for idx, prob in enumerate(prediction_proba) if prob > 0.05],
+        key=lambda x: x[1],
+        reverse=True
+    )
+    
+    if not ranked_predictions:
+        return ["Atypical presentation - In-person examination advised"]
+        
+    return [f"{cls} ({int(round(prob * 100))}%)" for cls, prob in ranked_predictions[:4]]
 
 def hybrid_clinical_triage_engine(patient_data: Dict[str, Any]) -> str:
     """
